@@ -1,0 +1,130 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  passwordHash String
+  createdAt    DateTime  @default(now())
+  projects     Project[]
+}
+
+model Project {
+  id              String            @id @default(uuid())
+  userId          String
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name            String
+  description     String?
+  repoPath        String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  chatMessages    ChatMessage[]
+  agentRuns       AgentRun[]
+  documentChunks  DocumentChunk[]
+
+  @@index([userId])
+}
+
+model ChatMessage {
+  id        String   @id @default(uuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  role      String // "user" | "assistant"
+  content   String   @db.Text
+  toolCalls Json?
+  createdAt DateTime @default(now())
+
+  @@index([projectId, createdAt])
+}
+
+// One row per agent task submitted through the Agent Workspace (distinct
+// from ChatMessage's simple Q&A). This is the unit of work the state
+// machine, SSE stream, approval flow, and BullMQ job all revolve around.
+model AgentRun {
+  id            String            @id @default(uuid())
+  projectId     String
+  project       Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  task          String            @db.Text
+  state         String            @default("CREATED")
+  plan          Json?
+  pausedState   Json?
+  retryCount    Int               @default(0)
+  lastError     String?           @db.Text
+  tokenUsage    Json?
+  startedAt     DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime          @default(now())
+  toolCalls     ToolCallLog[]
+  approvals     ApprovalRequest[]
+  fileChanges   FileChange[]
+
+  @@index([projectId, createdAt])
+}
+
+// Full audit trail of every tool invocation within a run — this is what
+// powers the Agent Run observability page and the evaluation metrics.
+model ToolCallLog {
+  id          String   @id @default(uuid())
+  agentRunId  String
+  agentRun    AgentRun @relation(fields: [agentRunId], references: [id], onDelete: Cascade)
+  toolName    String
+  input       Json
+  output      Json?
+  status      String // "SUCCESS" | "FAILED"
+  error       String?  @db.Text
+  durationMs  Int
+  createdAt   DateTime @default(now())
+
+  @@index([agentRunId])
+}
+
+model ApprovalRequest {
+  id            String    @id @default(uuid())
+  agentRunId    String
+  agentRun      AgentRun  @relation(fields: [agentRunId], references: [id], onDelete: Cascade)
+  description   String    @db.Text
+  filesAffected Json
+  status        String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  respondedAt   DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([agentRunId])
+}
+
+// A proposed (or applied) file write, with a unified diff for the review UI.
+model FileChange {
+  id         String   @id @default(uuid())
+  agentRunId String
+  agentRun   AgentRun @relation(fields: [agentRunId], references: [id], onDelete: Cascade)
+  filePath   String
+  diff       String   @db.Text
+  applied    Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@index([agentRunId])
+}
+
+// RAG storage. Embeddings are stored as a JSON array of floats and
+// compared with in-application cosine similarity rather than a native
+// vector column — Postgres needs the pgvector extension for real vector
+// indexes, which many hosting providers don't enable by default. This is
+// the honest tradeoff for a portfolio project: correct, but O(n) per
+// query rather than index-accelerated. See docs/ARCHITECTURE.md.
+model DocumentChunk {
+  id         String   @id @default(uuid())
+  projectId  String
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sourceName String
+  content    String   @db.Text
+  embedding  Json
+  chunkIndex Int
+  createdAt  DateTime @default(now())
+
+  @@index([projectId])
+}

@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Env files — never commit real secrets
+.env
+.env.local
+
+# Build output
+dist/
+build/
+
+# Prisma
+backend/prisma/*.db
+
+# Project sandboxes (created at runtime, per-project — see workspace.service.ts)
+backend/workspaces/
+
+# Editor / OS
+.DS_Store
+.vscode/
+.idea/
+
+# Logs
+*.log
+npm-debug.log*
