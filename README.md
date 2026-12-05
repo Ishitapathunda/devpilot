@@ -1,701 +1,168 @@
-# DevPilot 🚀
+# DevPilot
 
-> An AI-powered software development platform with a controlled, observable agent runtime.
+**An AI coding agent that shows its work and asks for approval before changing files.**
 
-DevPilot is an AI coding agent that can understand software-development tasks, plan the required actions, use tools to inspect and modify a project workspace, and execute those actions through a controlled agent workflow.
+DevPilot turns a coding request into a plan, inspects a project workspace through backend tools, and streams progress to the browser. When it proposes a file change, you can review the diff and approve or reject it before the change is applied.
 
-Unlike a simple AI chat application, DevPilot focuses on **agent execution, safety, observability, human approval, and reliable background processing**.
+[Try it locally](#quick-start) · [See the architecture](#architecture) · [Read the agent design](docs/AGENT_DESIGN.md)
 
----
+## Try a sample task
 
-## ✨ Features
+Create a project, open **Agent Workspace**, and submit:
 
-### 🤖 AI Chat with Tool Calling
+> Create a file named `hello.txt` containing `Hello from DevPilot`.
 
-- LLM-powered project chat
-- Context-aware conversations
-- Function/tool calling
-- Project-aware code assistance
-- File inspection through tools
+1. Watch the agent publish its plan and tool activity in the run timeline.
+2. Open the proposed diff when the run pauses for approval.
+3. Click **Approve** and verify that `hello.txt` appears in the project workspace.
+4. Repeat with a different filename and click **Reject** to verify that the proposed file is never created.
 
-### 🧠 Agentic Task Execution
+## Features
 
-DevPilot can execute development tasks through a structured agent loop:
+| Feature | What it does |
+| --- | --- |
+| Project-aware chat | Answers questions about the project using backend tools to inspect the workspace. |
+| Agent Workspace | Runs multi-step coding tasks in a background worker and tracks each run through explicit states. |
+| Diff review and approval | Shows proposed file changes and waits for a human decision before applying them. |
+| Live run timeline | Streams plans, tool activity, approval requests, and run status through Server-Sent Events (SSE). |
+| Documentation retrieval | Optionally retrieves relevant project documentation to give the model more context. |
+| Run evaluation | Summarizes execution time, retries, and success rates across agent runs. |
 
-1. Receive a task
-2. Analyze the task
-3. Generate an execution plan
-4. Execute tools
-5. Stream progress to the frontend
-6. Propose file changes
-7. Request human approval
-8. Apply or reject changes
-9. Verify the result
-10. Complete the task
+## Architecture
 
-### 🛠️ Tool Execution
-
-The agent can interact with the project workspace through controlled tools such as:
-
-- File listing
-- File reading
-- File writing
-- Code search
-- Test execution
-
-Tool execution is performed inside the backend rather than directly by the frontend.
-
-### 🔐 Human Approval & Diff Review
-
-DevPilot does not blindly apply AI-generated file modifications.
-
-Before a proposed change is applied:
-
-```text
-AI Agent
-   ↓
-Proposes Change
-   ↓
-Diff Generated
-   ↓
-Human Review
-   ↓
-Approve / Reject
-   ↓
-Apply Change
-
+```mermaid
+flowchart TD
+    UI["React frontend"] -->|HTTP and SSE| API["Express API"]
+    API --> DB["PostgreSQL via Prisma"]
+    API -->|Enqueues agent runs| Queue["BullMQ and Redis"]
+    Queue --> Worker["Agent worker"]
+    Worker --> Model["LLM provider"]
+    Worker --> Tools["Workspace tools"]
 ```
 
-This provides an additional safety layer for AI-generated code modifications.
+The API handles user requests and streams events to the frontend. The worker consumes queued runs, calls the model, and executes backend tools. Keeping the worker separate lets agent tasks continue while the API handles other requests.
 
-🔄 Explicit Agent State Machine
+**Design decisions**
 
-Agent execution is controlled through explicit states instead of relying on implicit status changes.
+- **Approval is part of the run lifecycle.** A run pauses when a file change needs review and records the user's decision before proceeding.
+- **Tools enforce workspace boundaries.** Backend file tools validate paths against the selected project workspace.
+- **Runs have execution limits.** The agent loop has iteration limits, retry limits, timeouts, and cancellation support.
 
-Example flow:
-CREATED
-   ↓
-PLANNING
-   ↓
-EXECUTING
-   ↓
-WAITING_FOR_APPROVAL
-   ↓
-EXECUTING
-   ↓
-COMPLETED
+See the [architecture](docs/ARCHITECTURE.md) and [security notes](docs/SECURITY.md) for implementation details and limitations.
 
-Failures and cancellation are also represented explicitly.
+## Tech stack
 
-This makes invalid transitions easier to prevent and makes the execution lifecycle observable.
+| Layer | Technologies |
+| --- | --- |
+| Frontend | React, TypeScript, Vite, Tailwind CSS |
+| API and worker | Node.js, Express, TypeScript |
+| Database | PostgreSQL, Prisma |
+| Background jobs | BullMQ, Redis |
+| LLM and embeddings | Anthropic for the setup below, Voyage AI for optional retrieval |
+| Live updates | Server-Sent Events |
+| Local infrastructure | Docker Compose |
 
-⚡ Real-Time SSE Updates
+## Quick start
 
-DevPilot uses Server-Sent Events (SSE) to stream agent execution updates from the backend to the frontend.
+### Prerequisites
 
-The Agent Workspace can therefore display live events such as:
+- Node.js 20 or later and npm
+- Docker Desktop or Docker Engine with Docker Compose
+- An Anthropic API key
 
-Task started
-↓
-Planning
-↓
-Plan ready
-↓
-Running tool
-↓
-File change proposed
-↓
-Waiting for approval
-↓
-Executing
-↓
-Completed
+### 1. Clone the repository and start PostgreSQL and Redis
 
-📦 Background Job Processing
-
-Long-running agent tasks are processed asynchronously using:
-
-BullMQ
-Redis
-
-The worker consumes agent jobs from the queue and executes them independently from the API request.
-
-This prevents long-running agent operations from blocking normal API requests.
-
-🔁 Reliability Features
-
-The agent runtime includes mechanisms for:
-
-Retry handling
-Timeouts
-Idempotency
-Controlled iteration limits
-Failure handling
-📚 RAG / Documentation Search
-
-DevPilot supports Retrieval-Augmented Generation for project documentation.
-
-The Documentation section allows project documentation to be:
-
-Ingested
-Chunked
-Embedded
-Stored for retrieval
-Used as context during chat
-
-RAG is an optional feature and requires a Voyage AI API key.
-
-Without the key, the core chat and agent functionality continues to work while RAG features remain disabled.
-
-📊 Evaluation
-
-The Evaluation section provides metrics for agent execution, including:
-
-Success rate
-Retry information
-Execution timing
-Aggregate run information
-🔌 MCP Server
-
-DevPilot also includes an MCP server for exposing project capabilities through the Model Context Protocol.
-
-🔒 Security
-
-The project includes security-focused controls and documentation covering areas such as:
-
-Authentication
-Workspace isolation
-Path traversal protection
-Controlled tool execution
-Human approval before file modifications
-Environment secret protection
-🏗️ Architecture
-
-DevPilot follows a backend-driven agent architecture.
-
-                    ┌─────────────────────┐
-                    │      Frontend       │
-                    │ React + TypeScript  │
-                    │      + Vite         │
-                    └──────────┬──────────┘
-                               │
-                               │ HTTP / SSE
-                               ▼
-                    ┌─────────────────────┐
-                    │       API           │
-                    │ Express + TypeScript│
-                    └──────────┬──────────┘
-                               │
-                 ┌─────────────┼─────────────┐
-                 │             │             │
-                 ▼             ▼             ▼
-            PostgreSQL      Redis/BullMQ    LLM
-             / Prisma        Job Queue     Provider
-                 │             │
-                 │             ▼
-                 │        Agent Worker
-                 │             │
-                 │             ▼
-                 │       Agent Runtime
-                 │             │
-                 │       ┌─────┴─────┐
-                 │       │           │
-                 │       ▼           ▼
-                 │     Tools       State
-                 │                 Machine
-                 │
-                 ▼
-             Projects /
-             Workspaces
-
-🔄 Agent Execution Flow
-
-A typical Agent Workspace request follows this flow:
-
-User submits task
-        ↓
-Create agent run
-        ↓
-Queue background job
-        ↓
-Worker picks up job
-        ↓
-Agent enters PLANNING
-        ↓
-LLM creates execution plan
-        ↓
-Agent enters EXECUTING
-        ↓
-LLM requests tools
-        ↓
-Tools execute against workspace
-        ↓
-Results returned to LLM
-        ↓
-File change proposed
-        ↓
-WAITING_FOR_APPROVAL
-        ↓
-Human reviews diff
-        ↓
-     ┌───────────────┐
-     │               │
-   APPROVE         REJECT
-     │               │
-     ▼               ▼
-Apply change      Stop change
-     │
-     ▼
-Continue execution
-     │
-     ▼
-Verify result
-     │
-     ▼
-COMPLETED
-
-🧰 Tech Stack
-Frontend
-React
-TypeScript
-Vite
-Tailwind CSS
-Backend
-Node.js
-TypeScript
-Express.js
-Prisma
-AI / LLM
-Ollama
-Anthropic provider support
-Tool calling
-Structured agent execution
-Background Processing
-Redis
-BullMQ
-Database
-Prisma
-SQLite/local development database
-Real-Time Communication
-Server-Sent Events (SSE)
-Retrieval / RAG
-Voyage AI embeddings
-Documentation chunking and retrieval
-Development & Infrastructure
-Docker
-Docker Compose
-Git
-GitHub
-📁 Project Structure
-devpilot/
-│
-├── backend/
-│   ├── prisma/
-│   ├── src/
-│   │   ├── agents/
-│   │   ├── config/
-│   │   ├── events/
-│   │   ├── llm/
-│   │   ├── middleware/
-│   │   ├── rag/
-│   │   ├── services/
-│   │   ├── tools/
-│   │   ├── workers/
-│   │   └── ...
-│   │
-│   ├── package.json
-│   └── .env.example
-│
-├── frontend/
-│   ├── src/
-│   │   ├── features/
-│   │   ├── hooks/
-│   │   ├── routes/
-│   │   └── ...
-│   │
-│   └── package.json
-│
-├── shared/
-│   └── types/
-│
-├── docs/
-│   ├── AGENT_DESIGN.md
-│   ├── API.md
-│   ├── ARCHITECTURE.md
-│   ├── EVALUATION.md
-│   ├── SECURITY.md
-│   └── SETUP.md
-│
-├── tests/
-│
-├── docker-compose.yml
-├── .gitignore
-└── README.md
-🚀 Getting Started
-Prerequisites
-
-Make sure you have:
-
-Node.js
-npm
-Docker
-Docker Compose
-Git
-
-For local LLM execution with Ollama:
-
-Ollama
-A supported local model
-1. Clone the repository
+```bash
 git clone https://github.com/Ishitapathunda/devpilot.git
 cd devpilot
-2. Start infrastructure
-
-Start the required Docker services:
-
 docker compose up -d
-3. Configure the backend
+```
+
+### 2. Configure the backend and start the API
+
+From the repository root, run the following in **Terminal 1**.
+
+```powershell
 cd backend
+Copy-Item .env.example .env
+```
+
+On macOS or Linux, use `cp .env.example .env` in place of `Copy-Item`.
+
+Open `backend/.env`, set `ANTHROPIC_API_KEY`, and check that the database and Redis settings match your local Docker Compose services. Keep the populated `.env` file out of Git.
+
+From the `backend` directory, run:
+
+```bash
 npm install
-
-Create your environment file:
-
-cp .env.example .env
-
-Then configure the required environment variables.
-
-For example:
-
-DATABASE_URL="file:./dev.db"
-
-
-REDIS_URL="redis://localhost:6379"
-
-
-JWT_SECRET="your-long-random-secret"
-
-
-OLLAMA_BASE_URL="http://localhost:11434"
-OLLAMA_MODEL="qwen3:8b"
-
-If using Anthropic:
-
-ANTHROPIC_API_KEY="your-api-key"
-
-RAG is optional:
-
-VOYAGE_API_KEY="your-voyage-api-key"
-
-If VOYAGE_API_KEY is not configured, RAG features remain disabled while the core application can continue to run.
-
-4. Run database migrations
-
-From the backend directory:
-
 npm run prisma:migrate
-5. Start the API server
 npm run dev
+```
 
-The API runs on:
+The API runs at `http://localhost:4000`.
 
-http://localhost:4000
-6. Start the background worker
+### 3. Start the agent worker
 
-Open another terminal:
+Open **Terminal 2** at the repository root.
 
+```bash
 cd backend
 npm run worker
+```
 
-The worker is required for Agent Workspace tasks.
+The worker is required for Agent Workspace runs. If a run stays in `CREATED`, check that the worker is running and connected to Redis.
 
-7. Start the frontend
+### 4. Start the frontend
 
-Open another terminal:
+Open **Terminal 3** at the repository root.
 
+```bash
 cd frontend
 npm install
 npm run dev
+```
 
-The frontend runs on:
+Open [http://localhost:5173](http://localhost:5173), register an account, create a project, and try the [sample task](#try-a-sample-task).
 
-http://localhost:5173
-🧪 Testing the Application
+## Optional integrations
 
-After starting the API, worker, infrastructure, and frontend, open the frontend.
+**Documentation retrieval.** Set `VOYAGE_API_KEY` in `backend/.env` and restart the API. In a project, open **Documentation**, ingest a document, and ask a question about it in Chat. Core chat and agent workflows can run without a Voyage AI key.
 
-1. Authentication
+**MCP server.** Run `npm run mcp` from `backend` to start the standalone MCP server over stdio. See the [setup guide](docs/SETUP.md) for client configuration.
 
-Register a new account and log in.
+## Tests
 
-2. Create a Project
+From the repository root, run:
 
-Create a project from the Projects section.
-
-A sandboxed sample workspace is created for the project.
-
-3. Test AI Chat
-
-Open the Chat section and ask something like:
-
-What does add() do?
-
-The assistant should be able to inspect the project using the available tools and provide an answer.
-
-4. Test Agent Workspace
-
-Open Agent Workspace and submit:
-
-Create a new file called test.txt containing: Hello from DevPilot
-
-The expected flow is:
-
-PLANNING
-   ↓
-Plan ready
-   ↓
-EXECUTING
-   ↓
-File change proposed
-   ↓
-WAITING_FOR_APPROVAL
-   ↓
-Approve
-   ↓
-EXECUTING
-   ↓
-COMPLETED
-
-After approval, verify that the file exists inside the project workspace.
-
-5. Test Rejection
-
-Submit another file-change task.
-
-When the approval screen appears, select:
-
-Reject
-
-The proposed modification should not be applied.
-
-6. Test Real-Time Updates
-
-While an Agent Workspace task is running, observe the execution timeline.
-
-The frontend receives live agent events through SSE.
-
-7. Test RAG
-
-RAG requires a configured:
-
-VOYAGE_API_KEY
-
-Then:
-
-Open Documentation
-Add project documentation
-Ingest the document
-Open Chat
-Ask a question related to the uploaded documentation
-
-The relevant documentation should be retrieved and used as context for the answer.
-
-8. Run Backend Tests
-
-From the backend directory:
-
+```bash
+cd backend
 npm test
+```
 
-The test suite covers areas including:
+The backend suite covers workspace path validation, agent state transitions, and reliability utilities. The [sample task](#try-a-sample-task) exercises the approval and rejection paths through the UI.
 
-Path traversal protection
-State-machine behavior
-Reliability utilities
-🔐 Security Considerations
+## Repository layout
 
-DevPilot is designed around controlled agent execution.
+| Path | Contents |
+| --- | --- |
+| [`backend/`](backend/) | API, agent runtime, worker, workspace tools, retrieval, and Prisma configuration |
+| [`frontend/`](frontend/) | Chat, Agent Workspace, diff review, and run timeline |
+| [`shared/types/`](shared/types/) | Shared TypeScript types |
+| [`docs/`](docs/) | Setup, architecture, API, security, and evaluation documentation |
+| [`docker-compose.yml`](docker-compose.yml) | Local PostgreSQL and Redis services |
 
-Important safeguards include:
+## Documentation
 
-Workspace isolation
+- [Local setup](docs/SETUP.md)
+- [System architecture](docs/ARCHITECTURE.md)
+- [Agent design and state transitions](docs/AGENT_DESIGN.md)
+- [API reference](docs/API.md)
+- [Security and limitations](docs/SECURITY.md)
+- [Evaluation metrics](docs/EVALUATION.md)
 
-Agent operations are restricted to the appropriate project workspace.
+## Author
 
-Path traversal protection
-
-File operations validate paths to prevent an agent from accessing arbitrary locations outside the workspace.
-
-Human approval
-
-AI-generated file modifications require explicit human approval before they are applied.
-
-Environment secrets
-
-Real environment files are excluded from Git through .gitignore.
-
-Never commit:
-
-.env
-.env.local
-API keys
-JWT secrets
-private credentials
-📡 Real-Time Event Streaming
-
-DevPilot uses Server-Sent Events to provide execution updates to the frontend.
-
-Example event sequence:
-
-agent.started
-       ↓
-agent.planning
-       ↓
-agent.plan_ready
-       ↓
-agent.tool_started
-       ↓
-agent.tool_completed
-       ↓
-agent.approval_required
-       ↓
-agent.executing
-       ↓
-agent.completed
-
-This allows the UI to show what the agent is doing instead of waiting for the entire task to finish.
-
-🔁 Reliability & Control
-
-Long-running AI agents can fail or become stuck.
-
-DevPilot therefore includes:
-
-Maximum agent iterations
-Retry limits
-Request timeouts
-Idempotency handling
-Explicit state transitions
-Background job execution
-Failure states
-Cancellation support
-
-These controls help prevent uncontrolled agent loops and make the system easier to debug.
-
-📊 Evaluation
-
-The Evaluation section provides aggregate information about agent execution.
-
-Metrics include:
-
-Agent success rate
-Retry behavior
-Execution timing
-Run statistics
-
-This makes it possible to evaluate the agent beyond simply checking whether an individual chat response looks correct.
-
-📚 Documentation
-
-Additional technical documentation is available inside the docs/ directory.
-
-Document	Description
-ARCHITECTURE.md	System architecture and design decisions
-AGENT_DESIGN.md	Agent loop and state-machine design
-API.md	Backend API reference
-SECURITY.md	Security implementation and limitations
-EVALUATION.md	Evaluation metrics
-SETUP.md	Detailed local setup instructions
-🧠 Design Principles
-
-DevPilot is built around a few important principles:
-
-Controlled execution
-
-The LLM decides what it wants to do, but actual operations are performed through controlled backend tools.
-
-Observable execution
-
-Agent progress is visible through structured events and real-time SSE updates.
-
-Human-in-the-loop
-
-Potentially destructive file changes require explicit approval.
-
-Explicit state
-
-Agent execution is represented using a state machine instead of loosely managed status values.
-
-Asynchronous processing
-
-Long-running agent jobs are handled by background workers rather than blocking API requests.
-
-Graceful degradation
-
-Optional capabilities such as RAG can be disabled without preventing the core application from functioning.
-
-🎯 Why DevPilot?
-
-Traditional AI chat applications mainly provide text responses.
-
-DevPilot goes one step further by providing an execution environment where an AI agent can:
-
-Understand
-   ↓
-Plan
-   ↓
-Use Tools
-   ↓
-Modify Workspace
-   ↓
-Request Approval
-   ↓
-Execute
-   ↓
-Verify
-   ↓
-Report Result
-
-The focus is not only on generating code, but on building a controlled and observable software-engineering agent runtime.
-
-🚧 Future Improvements
-
-Potential future improvements include:
-
-More LLM provider integrations
-Improved codebase indexing
-More advanced RAG retrieval
-Better agent planning strategies
-Richer code diff visualization
-More comprehensive automated evaluation
-CI/CD integration
-Containerized per-project execution
-Improved test-generation workflows
-Multi-agent workflows
-👩‍💻 Author
-
-Ishita Pathunda
-
-GitHub:
-https://github.com/Ishitapathunda
-
-Project:
-https://github.com/Ishitapathunda/devpilot
-
-⭐ Acknowledgements
-
-DevPilot was built as an exploration of:
-
-AI agents
-LLM tool calling
-Retrieval-Augmented Generation
-Human-in-the-loop systems
-Background job processing
-Real-time event streaming
-Reliable backend architecture
-Secure code execution
-📄 License
-
-See the repository for licensing information.
-
+**Ishita Pathunda** · [GitHub](https://github.com/Ishitapathunda)
 
 
 
